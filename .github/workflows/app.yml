@@ -17,7 +17,7 @@ jobs:
     name: Pruebas
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: subosito/flutter-action@v2
         with:
@@ -44,9 +44,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -126,7 +126,7 @@ jobs:
             echo "- Huella SHA-256: \`$HUELLA\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: sismografo-peru-apk
           path: sismografo-peru.apk
@@ -136,7 +136,7 @@ jobs:
         if: steps.firma.outputs.tipo == 'propia'
         run: flutter build appbundle --release --build-number=${{ github.run_number }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: steps.firma.outputs.tipo == 'propia'
         with:
           name: sismografo-peru-play-store
