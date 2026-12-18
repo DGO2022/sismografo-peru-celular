@@ -17,7 +17,7 @@ jobs:
     name: Pruebas
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: subosito/flutter-action@v2
         with:
@@ -44,9 +44,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -59,24 +59,43 @@ jobs:
 
       # Opcional: si existen los secretos, el APK sale firmado con tu llave
       # (necesario para actualizar sin desinstalar y para Play Store).
+      # Si solo hay algunos, o la llave no abre, el CI falla con un aviso claro.
       - name: Llave de firma
+        id: firma
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
+          PUESTOS=0
+          for valor in "$KEYSTORE_BASE64" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD"; do
+            if [ -n "$valor" ]; then PUESTOS=$((PUESTOS + 1)); fi
+          done
+          if [ "$PUESTOS" -eq 0 ]; then
             echo "Sin secretos de firma: se usa la llave de depuración."
+            echo "tipo=depuracion" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/publicacion.jks
+          if [ "$PUESTOS" -ne 4 ]; then
+            echo "::error::Faltan secretos de firma. Deben estar los 4: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS y ANDROID_KEY_PASSWORD."
+            exit 1
+          fi
+          if ! echo "$KEYSTORE_BASE64" | base64 --decode > android/app/publicacion.jks; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 no es un texto base64 válido."
+            exit 1
+          fi
+          if ! keytool -list -keystore android/app/publicacion.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null; then
+            echo "::error::La llave no abre. Revisa ANDROID_KEYSTORE_PASSWORD y ANDROID_KEY_ALIAS."
+            exit 1
+          fi
           {
             echo "storeFile=publicacion.jks"
             echo "storePassword=$KEYSTORE_PASSWORD"
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=$KEY_PASSWORD"
           } > android/key.properties
+          echo "tipo=propia" >> "$GITHUB_OUTPUT"
 
       - name: Compilar
         run: flutter build apk --release --build-number=${{ github.run_number }}
@@ -84,20 +103,64 @@ jobs:
       - name: Renombrar
         run: cp build/app/outputs/flutter-apk/app-release.apk sismografo-peru.apk
 
-      - uses: actions/upload-artifact@v4
+      # Muestra con qué llave quedó firmado el APK. Con llave propia, la huella
+      # debe ser la misma en todas las compilaciones.
+      - name: Revisar firma
+        env:
+          TIPO: ${{ steps.firma.outputs.tipo }}
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::warning::No se encontró apksigner; no se pudo revisar la firma."
+            exit 0
+          fi
+          "$APKSIGNER" verify --print-certs sismografo-peru.apk | tee firma.txt
+          HUELLA=$(grep -m 1 'SHA-256' firma.txt | sed 's/.*: //')
+          {
+            echo "### Firma del APK"
+            if [ "$TIPO" = "propia" ]; then
+              echo "- Llave: propia (las actualizaciones se instalan encima)"
+            else
+              echo "- Llave: de depuración (cambia en cada compilación)"
+            fi
+            echo "- Huella SHA-256: \`$HUELLA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v5
         with:
           name: sismografo-peru-apk
           path: sismografo-peru.apk
+
+      # Con llave propia también se arma el paquete .aab que pide Play Store.
+      - name: Paquete para Play Store
+        if: steps.firma.outputs.tipo == 'propia'
+        run: flutter build appbundle --release --build-number=${{ github.run_number }}
+
+      - uses: actions/upload-artifact@v5
+        if: steps.firma.outputs.tipo == 'propia'
+        with:
+          name: sismografo-peru-play-store
+          path: build/app/outputs/bundle/release/app-release.aab
 
       - name: Publicar en Releases
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           CAMBIO: ${{ github.event.head_commit.message }}
+          TIPO: ${{ steps.firma.outputs.tipo }}
         run: |
+          if [ "$TIPO" = "propia" ]; then
+            FIRMA="Se instala encima de la versión anterior."
+          else
+            FIRMA="Firmado con llave de depuración: desinstala la versión anterior antes de instalar esta."
+          fi
           VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           TAG="v${VERSION}-${{ github.run_number }}"
           gh release create "$TAG" sismografo-peru.apk \
             --title "Sismógrafo Perú $VERSION (compilación ${{ github.run_number }})" \
-            --notes "APK para Android. Descárgalo desde el celular e instálalo. Cambio: $CAMBIO" \
+            --notes "APK para Android. Descárgalo desde el celular e instálalo. $FIRMA Cambio: $CAMBIO" \
             --latest
+
+      - name: Borrar la llave del equipo
+        if: always()
+        run: rm -f android/app/publicacion.jks android/key.properties

@@ -145,6 +145,7 @@ class DetectorStaLta {
     this.umbralFin = 1.5,
     this.calibracion = 3,
     this.amplitudMinima = 0.03,
+    this.duracionMaxima = 120,
   });
 
   /// Segundos de la ventana corta.
@@ -165,10 +166,17 @@ class DetectorStaLta {
   /// Amplitud mínima en m/s² para disparar; evita alarmas por el ruido del sensor.
   final double amplitudMinima;
 
+  /// Segundos tras los que una vibración se da por terminada aunque siga.
+  /// Evita que un movimiento continuo (caminar con el celular, un motor
+  /// cerca) deje la detección encendida para siempre: al cortarla, el
+  /// fondo se ajusta a ese nuevo nivel.
+  final double duracionMaxima;
+
   double _energiaCorta = 0;
   double _energiaLarga = 0;
   double _tiempo = 0;
   bool _activo = false;
+  double _tiempoActivo = 0;
 
   bool get activo => _activo;
 
@@ -181,6 +189,8 @@ class DetectorStaLta {
     // Durante una vibración se congela el fondo para que no "se acostumbre".
     if (!_activo) {
       _energiaLarga += (x2 - _energiaLarga) * math.min(1, paso / ventanaLarga);
+    } else {
+      _tiempoActivo += paso;
     }
 
     final razon = _energiaLarga > 1e-12 ? _energiaCorta / _energiaLarga : 0.0;
@@ -189,8 +199,11 @@ class DetectorStaLta {
 
     if (!_activo && listo && razon >= umbralInicio && math.sqrt(_energiaCorta) >= amplitudMinima) {
       _activo = true;
+      _tiempoActivo = 0;
       cambio = CambioDeteccion.inicio;
-    } else if (_activo && razon <= umbralFin) {
+    } else if (_activo && (razon <= umbralFin || _tiempoActivo >= duracionMaxima)) {
+      // Si se cortó por tiempo, el fondo pasa a ser el nivel actual.
+      if (razon > umbralFin) _energiaLarga = _energiaCorta;
       _activo = false;
       cambio = CambioDeteccion.fin;
     }
@@ -202,6 +215,7 @@ class DetectorStaLta {
     _energiaLarga = 0;
     _tiempo = 0;
     _activo = false;
+    _tiempoActivo = 0;
   }
 }
 
