@@ -39,7 +39,7 @@ Cada cambio que llega a `main` genera un APK nuevo de forma automática (GitHub 
 - **Modo demostración:** un sismo simulado (onda P y onda S) para probar la app sin esperar un temblor.
 - **Sismos recientes en Perú** de los últimos 7 días, con hora de Perú, profundidad y distancia a Lima.
 - **Información útil:** qué hacer durante un sismo, alertas oficiales y teléfonos de emergencia.
-- Pantalla siempre encendida mientras mide, tema claro y oscuro.
+- Recuerda la sensibilidad elegida. Pantalla siempre encendida mientras mide, tema claro y oscuro.
 
 ## Cómo funciona
 
@@ -73,7 +73,7 @@ lib/
 │   └── hora_peru.dart        # Hora de Perú (UTC−5)
 ├── pantallas/                # Las tres pantallas
 └── widgets/grafico_senal.dart  # Gráfico del sismograma
-test/                         # 56 pruebas: lógica, controlador y pantallas
+test/                         # 59 pruebas: lógica, controlador y pantallas
 ```
 
 ## Desarrollo

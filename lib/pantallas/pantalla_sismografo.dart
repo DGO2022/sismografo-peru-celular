@@ -5,6 +5,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../nucleo/controlador.dart';
 import '../nucleo/fuentes.dart';
 import '../nucleo/hora_peru.dart';
+import '../nucleo/preferencias.dart';
 import '../nucleo/registro.dart';
 import '../tema.dart';
 import '../widgets/grafico_senal.dart';
@@ -19,6 +20,8 @@ class PantallaSismografo extends StatefulWidget {
 class _PantallaSismografoState extends State<PantallaSismografo> {
   final _registro = RegistroEventos();
   late final ControladorSismografo _control = ControladorSismografo(alDetectar: _guardarEvento);
+  final _preferencias = PreferenciasSismografo();
+  late Sensibilidad _sensibilidadGuardada = _control.sensibilidad;
   List<EventoVibracion> _eventos = [];
 
   @override
@@ -27,11 +30,18 @@ class _PantallaSismografoState extends State<PantallaSismografo> {
     _registro.cargar().then((e) {
       if (mounted) setState(() => _eventos = e);
     });
+    _preferencias.cargarSensibilidad().then((s) {
+      if (!mounted) return;
+      _sensibilidadGuardada = s;
+      _control.sensibilidad = s;
+    });
+    _control.addListener(_recordarSensibilidad);
   }
 
   @override
   void dispose() {
     _mantenerPantalla(false);
+    _control.removeListener(_recordarSensibilidad);
     _control.dispose();
     super.dispose();
   }
@@ -48,6 +58,14 @@ class _PantallaSismografoState extends State<PantallaSismografo> {
         ),
       ),
     );
+  }
+
+  /// Guarda la sensibilidad cuando cambia, para usarla la próxima vez.
+  void _recordarSensibilidad() {
+    final actual = _control.sensibilidad;
+    if (actual == _sensibilidadGuardada) return;
+    _sensibilidadGuardada = actual;
+    _preferencias.guardarSensibilidad(actual).catchError((_) {});
   }
 
   void _mantenerPantalla(bool encendida) {
