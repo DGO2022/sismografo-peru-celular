@@ -38,6 +38,11 @@ class ControladorSismografo extends ChangeNotifier {
   final int segundosGrafico;
   final int muestrasPorSegundo;
 
+  /// Segundos mínimos de vibración fuerte para guardar un evento. Un golpe
+  /// a la mesa o un portazo dispara el detector, pero su sacudida dura una
+  /// fracción de segundo; un sismo sacude durante varios segundos.
+  double duracionFuerteMinima = 0.5;
+
   /// Se llama cuando termina una vibración.
   final void Function(EventoVibracion evento)? alDetectar;
 
@@ -60,13 +65,18 @@ class ControladorSismografo extends ChangeNotifier {
 
   DateTime? _inicioEvento;
   double _picoEvento = 0;
+  double _segundosFuertes = 0;
   double _razon = 0;
+  int _golpesDescartados = 0;
 
   EstadoSismografo get estado => _estado;
   Sensibilidad get sensibilidad => _sensibilidad;
   bool get enMarcha => _suscripcion != null;
   bool get simulado => _simulado;
   String? get error => _error;
+
+  /// Vibraciones cortas (golpes) que no se guardaron desde que se inició.
+  int get golpesDescartados => _golpesDescartados;
 
   /// Cociente STA/LTA actual.
   double get razon => _razon;
@@ -132,8 +142,13 @@ class ControladorSismografo extends ChangeNotifier {
     if (r.cambio == CambioDeteccion.inicio) {
       _inicioEvento = muestra.tiempo;
       _picoEvento = 0;
+      _segundosFuertes = 0;
     }
-    if (r.activo && amplitud > _picoEvento) _picoEvento = amplitud;
+    if (r.activo) {
+      if (amplitud > _picoEvento) _picoEvento = amplitud;
+      // Cuenta el tiempo en que la sacudida está cerca de su máximo.
+      if (amplitud >= 0.25 * _picoEvento) _segundosFuertes += pasoSeguro(dt);
+    }
     if (r.cambio == CambioDeteccion.fin) _cerrarEvento(muestra.tiempo);
 
     final nuevoEstado = !r.listo
@@ -155,6 +170,10 @@ class ControladorSismografo extends ChangeNotifier {
     final inicio = _inicioEvento;
     _inicioEvento = null;
     if (inicio == null) return;
+    if (_segundosFuertes < duracionFuerteMinima) {
+      _golpesDescartados++;
+      return;
+    }
     alDetectar?.call(
       EventoVibracion(
         inicio: inicio,
@@ -174,7 +193,9 @@ class ControladorSismografo extends ChangeNotifier {
     _ultimaMuestra = null;
     _inicioEvento = null;
     _picoEvento = 0;
+    _segundosFuertes = 0;
     _razon = 0;
+    _golpesDescartados = 0;
   }
 
   void _cancelar() {

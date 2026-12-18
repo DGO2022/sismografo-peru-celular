@@ -233,6 +233,13 @@ class _PanelLectura extends StatelessWidget {
                 ),
               ],
             ),
+            if (control.golpesDescartados > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Golpes ignorados: ${control.golpesDescartados} (sacudidas muy cortas que no son sismos)',
+                style: tema.textTheme.bodySmall?.copyWith(color: tema.colorScheme.onSurfaceVariant),
+              ),
+            ],
           ],
         ),
       ),
